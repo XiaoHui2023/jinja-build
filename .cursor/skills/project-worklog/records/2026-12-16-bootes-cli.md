@@ -2,8 +2,10 @@
 
 - status: active
 - created: 2026-12-16 16:10 +08:00
-- updated: 2026-12-16 23:21 +08:00
+- updated: 2026-12-17 02:03 +08:00
 - scene: Bootes CLI 诊断
+
+G03/G06：捆绑装配在 configlib 读取前传入来源标签映射，内嵌段使用原包与段名，外部文件仍是实际路径；不替换已格式化的错误文本或修改 include 搜索路径。Windows 正式门的短路径别名差异由规范化入口处理。包测试 111、生成器测试 97；旧冻结制品复现临时目录，新候选在冲突及重复键两类正常入口中退出 1、拒绝输出与 debug-input，保留原始来源标签。窗口候选由 configlib 2a7918f 归档轮包构建，SHA256 1f889341eee20e3ff2edcdc9e362f331f089e13c882048467940d42874de24d6。未发布包、Linux 文件或验收 Bootes 实际工程。
 
 G03：生成阶段的 Pydantic 字段错误不再压成属性 RuntimeError，含 debug-models 路径，复用入口校验的来源显示。终端表格按文本显示 port[output] 及寄存器切片，不解析其中的样式标记。95 项单测通过。冻结 Windows 候选 SHA256 a9313219d8da872e36914bc53ba2aa3dc970e440d4c9265a16b7bce811abbb81，来源对照拒绝上一冻结版。未发布资产或验收实际 Bootes。
 

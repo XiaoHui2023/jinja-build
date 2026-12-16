@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import re
 import tempfile
 import textwrap
 import unittest
@@ -102,6 +103,35 @@ class TestConfigBundle(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "捆绑配置路径超出临时目录"):
                 load_bundle_config(bundle)
 
+    def test_strict_conflict_labels_embedded_and_external_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            external = root / "external.json"
+            external.write_text('{"cpu/main": {"freq": 25}}', encoding="utf-8")
+            bundle = root / "bundle.yaml"
+            bundle.write_text("#entry.yaml\nnodes: !include_unique [embedded.json, external.json]\n"
+                              '#embedded.json\n{"cpu/main": {"freq": 24}}\n', encoding="utf-8")
+            embedded_label = Path(f"{bundle}!") / "embedded.json"
+            entry_label = Path(f"{bundle}!") / "entry.yaml"
+            expected = f"{entry_label}:1: conflicting key 'cpu/main' in {embedded_label} and {external}"
+            with self.assertRaisesRegex(ValueError, re.escape(expected)) as conflict:
+                load_bundle_config(bundle)
+            self.assertNotIn("jinja_build_cfg_", str(conflict.exception))
+
+    def test_strict_duplicate_members_label_nested_external_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "link.yaml").write_text("!include domain.json\n", encoding="utf-8")
+            domain = root / "domain.json"
+            domain.write_text('{"cpu/main": {"freq": 24, "freq": 25}}', encoding="utf-8")
+            bundle = root / "bundle.yaml"
+            bundle.write_text("#entry.yaml\nnodes: !include_unique [link.yaml]\n", encoding="utf-8")
+            expected = f"{Path(f'{bundle}!') / 'entry.yaml'}:1: {domain}"
+            with self.assertRaisesRegex(ValueError, re.escape(expected)) as duplicate:
+                load_bundle_config(bundle)
+            self.assertIn("Duplicate key", str(duplicate.exception))
+            self.assertNotIn("jinja_build_cfg_", str(duplicate.exception))
+
     def test_shared_external_document_is_discovered_once(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -116,7 +146,9 @@ class TestConfigBundle(unittest.TestCase):
                                    wraps=bundle_module.yaml_include_paths) as read_paths:
                 self.assertEqual(load_bundle_config(bundle), {"left": {"ref": 24}, "right": {"ref": 24}})
             inspected = [call.kwargs["source_name"] for call in read_paths.call_args_list]
-            self.assertCountEqual(inspected, ["entry.yaml", "left.yaml", "right.yaml", "shared.yaml"])
+            expected = [Path(f"{bundle.resolve()}!") / "entry.yaml"]
+            expected.extend(bundle.parent.resolve() / name for name in ("left.yaml", "right.yaml", "shared.yaml"))
+            self.assertCountEqual(inspected, list(map(str, expected)))
 
     def test_rejects_duplicate_resolved_section_names(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import shutil
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from configlib import ConfigDocument, is_yaml, load_config_with_sources, yaml_include_paths
@@ -61,7 +61,9 @@ def _bundle_path(root: Path, path: Path) -> Path:
     return target
 
 
-def _materialize_includes(root: Path, bundle_dir: Path, entry: Path) -> None:
+def _materialize_includes(
+    root: Path, bundle_dir: Path, entry: Path, source_label: Callable[[Path], Path],
+) -> None:
     visited: set[Path] = set()
     pending = [entry]
     while pending:
@@ -69,7 +71,7 @@ def _materialize_includes(root: Path, bundle_dir: Path, entry: Path) -> None:
         if source in visited or not is_yaml(str(source)):
             continue
         visited.add(source)
-        name = source.relative_to(root)
+        name = source_label(source)
         refs = yaml_include_paths(source.read_text(encoding="utf-8"), source_name=str(name))
         for ref in refs:
             relative = Path(ref)
@@ -88,6 +90,7 @@ def _materialize_includes(root: Path, bundle_dir: Path, entry: Path) -> None:
 
 def load_bundle_document(path: Path) -> ConfigDocument | None:
     """加载 ``# 文件名`` 多段捆绑配置；非捆绑文件返回 ``None``。"""
+    path = path.resolve()
     text = path.read_text(encoding="utf-8")
     if not is_config_bundle_text(text):
         return None
@@ -96,7 +99,7 @@ def load_bundle_document(path: Path) -> ConfigDocument | None:
     if not sections:
         return None
 
-    bundle_dir = path.parent.resolve()
+    bundle_dir = path.parent
     with tempfile.TemporaryDirectory(prefix="jinja_build_cfg_") as tmp:
         root = Path(tmp).resolve()
         seen: set[Path] = set()
@@ -109,19 +112,20 @@ def load_bundle_document(path: Path) -> ConfigDocument | None:
             dest.write_text(content, encoding="utf-8")
 
         entry = _bundle_path(root, root / _normalize_section_name(sections[0][0]))
-        _materialize_includes(root, bundle_dir, entry)
-        document = load_config_with_sources(entry)
+
+        def display_path(source: Path) -> Path:
+            if not source.is_relative_to(root):
+                return source
+            relative = source.relative_to(root)
+            return Path(f"{path}!") / relative if source in seen else bundle_dir / relative
+
+        _materialize_includes(root, bundle_dir, entry, display_path)
+        document = load_config_with_sources(entry, source_labeler=display_path)
         loaded = document.data
         if loaded is None or isinstance(loaded, Mapping):
-            def display_path(source: Path) -> Path:
-                if not source.is_relative_to(root):
-                    return source
-                relative = source.relative_to(root)
-                return Path(f"{path}!") / relative if source in seen else bundle_dir / relative
-
             return ConfigDocument(
                 dict(loaded) if loaded is not None else {},
-                {location: display_path(source) for location, source in document.sources.items()},
+                document.sources,
             )
         raise TypeError(
             f"捆绑配置入口 {sections[0][0]!r} 须解析为 mapping，"
