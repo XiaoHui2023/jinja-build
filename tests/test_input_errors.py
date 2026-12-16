@@ -95,6 +95,40 @@ class InputErrorReportTests(unittest.TestCase):
 
 
 class CoreInputErrorIntegrationTests(unittest.TestCase):
+    def test_property_validation_reports_the_input_field_origin(self) -> None:
+        from _case import TemplateProject
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = TemplateProject(Path(tmp))
+            p.write_models(
+                "from pydantic import BaseModel, ValidationError\n"
+                "class Data(BaseModel):\n"
+                "    limits: dict[str, str]\n"
+                "    @property\n"
+                "    def generated_value(self):\n"
+                "        raise ValidationError.from_exception_data('Input', [\n"
+                "            {'loc': ('limits', 'field'), 'type': 'int_parsing',"
+                " 'input': self.limits['field']}])\n"
+            )
+            p.write_template("x.txt.j2", "{{ generated_value }}")
+            p.write_json("bindings.json", {"field": "pll[hclk]"})
+            entry = p.write_yaml("entry.yaml", "limits: !include bindings.json\n")
+            for debug in (False, True):
+                with self.subTest(debug_models=debug):
+                    buffer = StringIO()
+                    console = Console(file=buffer, width=180, theme=theme_for_background("dark"))
+                    with mock.patch("_utils._input_errors.jinja_error_console", return_value=console):
+                        with self.assertRaises(AlreadyReportedError) as caught:
+                            options = {"debug_models": str(p.root / "debug.json")} if debug else {}
+                            p.run(input_path=str(entry), **options)
+                    self.assertIsInstance(caught.exception.source, ValidationError)
+                    text = buffer.getvalue()
+                    self.assertIn("limits.field", text)
+                    self.assertIn("bindings.json", text)
+                    self.assertIn("int_parsing", text)
+                    self.assertIn("pll[hclk]", text)
+                    self.assertTrue(p.output_is_empty())
+
     def test_imported_field_errors_point_to_external_and_bundled_files(self) -> None:
         from _case import TemplateProject
 

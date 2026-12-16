@@ -2,8 +2,10 @@
 
 - status: active
 - created: 2026-12-16 16:10 +08:00
-- updated: 2026-12-16 22:57 +08:00
+- updated: 2026-12-16 23:21 +08:00
 - scene: Bootes CLI 诊断
+
+G03：生成阶段的 Pydantic 字段错误不再压成属性 RuntimeError，含 debug-models 路径，复用入口校验的来源显示。终端表格按文本显示 port[output] 及寄存器切片，不解析其中的样式标记。95 项单测通过。冻结 Windows 候选 SHA256 a9313219d8da872e36914bc53ba2aa3dc970e440d4c9265a16b7bce811abbb81，来源对照拒绝上一冻结版。未发布资产或验收实际 Bootes。
 
 G03：消费同次配置装配的来源映射并按字段显示。正常入口公共 PLL 错误显示各自 JSON，捆绑内源显示捆绑文件和段名、外部源指向实际文件，不泄漏临时解包目录。合法分层 C/H 与稳定版相同。以配置库当前源码构建 Windows 冻结候选 SHA256 06478117c11cae9b43440b88b9e96193a6855facc18b06e2a5d9eaded357e87f；候选依赖未发布，不签 Linux 或 Bootes。
 

@@ -2,13 +2,15 @@ import inspect
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 
 def read_property_value(data: object, name: str) -> object:
     """读取 property 值；失败时带上类型与属性名再抛出。"""
     try:
         return getattr(data, name)
+    except ValidationError:
+        raise
     except Exception as exc:
         raise RuntimeError(f"{type(data).__qualname__}.{name} 求值失败: {exc}") from exc
 

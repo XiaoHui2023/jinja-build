@@ -40,7 +40,7 @@ def field_errors_table(
     for title, col_style in columns:
         table.add_column(title, style=col_style, no_wrap=title in ("字段", "类型"))
     for row in rows:
-        table.add_row(*row)
+        table.add_row(*(Text(cell) for cell in row))
     return table
 
 

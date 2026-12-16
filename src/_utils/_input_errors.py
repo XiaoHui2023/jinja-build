@@ -251,6 +251,8 @@ def _stage_description(stage: str) -> str:
         return "读取配置文件"
     if stage == "model":
         return "填入数据模型"
+    if stage == "render_context":
+        return "准备模板数据"
     return stage
 
 

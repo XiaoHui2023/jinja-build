@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from configlib import ConfigDocument, load_config_with_sources
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from _utils import jinja
 from jinja2.exceptions import TemplateError
@@ -181,13 +181,23 @@ class Core(BaseModel):
                 sources=document.sources,
             )
             raise_after_report(exc)
-        if self.debug_models:
-            self._write_debug_json(
-                self._resolve_debug_path(self.debug_models, debug_name),
-                jinja.to_dict(input_model),
-            )
         try:
+            if self.debug_models:
+                self._write_debug_json(
+                    self._resolve_debug_path(self.debug_models, debug_name),
+                    jinja.to_dict(input_model),
+                )
             render_context = jinja.build_render_context(input_model)
+        except ValidationError as exc:
+            print_input_model_error(
+                exc,
+                input_path=resolved_input,
+                models_path=models_path,
+                models_type=models_type,
+                stage="render_context",
+                sources=document.sources,
+            )
+            raise_after_report(exc)
         except BaseException as exc:
             print_render_user_error(exc, entry_path=models_path)
             raise_after_report(exc)
