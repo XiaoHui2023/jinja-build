@@ -115,21 +115,24 @@ class MainThemeArgTests(unittest.TestCase):
             project = TemplateProject(Path(directory))
             project.write_models("from pydantic import BaseModel\nclass Models(BaseModel):\n    freq: int\n")
             project.write_template("out.txt.j2", "{{ freq }}")
-            config = project.write_json("clock.json", {"freq": "invalid"})
-            result = subprocess.run(
-                [sys.executable, str(SRC / "__main__.py"), "-t", str(project.template),
-                 "-i", str(config), "-o", str(project.output), "--theme", "none"],
-                capture_output=True, text=True, encoding="utf-8", timeout=20,
-                env=os.environ | {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "COLUMNS": "240"},
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
-        output = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 1, output)
-        self.assertIn("ValidationError", output)
-        self.assertIn("freq", output)
-        self.assertIn("clock.json", output)
-        self.assertNotIn("Traceback", output)
-        self.assertNotIn("\x1b", output)
+            config = project.root / "clock.json"
+            config.write_text('{"freq":"\u4e2d\U0001f527"}', encoding="utf-8")
+            for encoding, displayed in (("utf-8", "\U0001f527"), ("cp936", "\\U0001f527")):
+                with self.subTest(encoding=encoding):
+                    result = subprocess.run(
+                        [sys.executable, str(SRC / "__main__.py"), "-t", str(project.template),
+                         "-i", str(config), "-o", str(project.output), "--theme", "none"],
+                        capture_output=True, text=True, encoding=encoding, timeout=20,
+                        env=os.environ | {"PYTHONIOENCODING": f"{encoding}:strict", "COLUMNS": "240"},
+                        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                    )
+                    output = result.stdout + result.stderr
+                    self.assertEqual(result.returncode, 1, output)
+                    self.assertFalse(project.output.exists())
+                    for text in ("ValidationError", "freq", "clock.json", "\u4e2d" + displayed):
+                        self.assertIn(text, output)
+                    self.assertNotIn("Traceback", output)
+                    self.assertNotIn("\x1b", output)
 
 
 if __name__ == "__main__":

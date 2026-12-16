@@ -2,8 +2,10 @@
 
 - status: active
 - created: 2026-12-16 16:10 +08:00
-- updated: 2026-12-17 02:03 +08:00
+- updated: 2026-12-17 03:14 +08:00
 - scene: Bootes CLI 诊断
+
+G08：冻结 CLI 1f889341 在 Windows ACP 936 管道下消费含 Unicode 字符的原生 JSON，输入验证正确失败却因 UnicodeEncodeError 而丢失原诊断。CLI 仅为自身文本输出选用 backslashreplace，保留既有编码，不改模型、输入解析、主题或输出制品。13 项主题测试通过，其中正常 CLI 覆盖 UTF-8 原字符和 CP936 转义。用原 spec、相同配置库构建新冻结候选 3728be7b32ed894a742bfc6eeec78ff9fc4982013986da8f708c4ad1ccbefbca；同一配置在新版保留 ValidationError、字段及文件名，无 Traceback、ANSI 或输出文件；在旧版复现编码异常。两冻结制品纳入正式源码门正反对照。未替换生成器安装或发布，未验收 Bootes。
 
 G03/G06：捆绑装配在 configlib 读取前传入来源标签映射，内嵌段使用原包与段名，外部文件仍是实际路径；不替换已格式化的错误文本或修改 include 搜索路径。Windows 正式门的短路径别名差异由规范化入口处理。包测试 111、生成器测试 97；旧冻结制品复现临时目录，新候选在冲突及重复键两类正常入口中退出 1、拒绝输出与 debug-input，保留原始来源标签。窗口候选由 configlib 2a7918f 归档轮包构建，SHA256 1f889341eee20e3ff2edcdc9e362f331f089e13c882048467940d42874de24d6。未发布包、Linux 文件或验收 Bootes 实际工程。
 

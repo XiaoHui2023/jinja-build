@@ -1,4 +1,6 @@
 import argparse
+import sys
+from io import TextIOWrapper
 
 from _core import Core
 from _utils._cli_user_error import AlreadyReportedError
@@ -46,6 +48,9 @@ def main(**kwargs: object) -> None:
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
     args = get_args()
     configure_jinja_error_theme(args.theme)
     run_kwargs = {key: value for key, value in vars(args).items() if key != "theme"}
