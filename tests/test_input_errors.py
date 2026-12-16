@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from pydantic import BaseModel, ValidationError
+from rich.console import Console
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -18,7 +19,7 @@ from _utils._input_errors import (  # noqa: E402
     build_input_load_error_report,
     print_input_model_error,
 )
-from _utils._jinja_rich import configure_jinja_error_theme, jinja_error_console  # noqa: E402
+from _utils._jinja_rich import configure_jinja_error_theme, jinja_error_console, theme_for_background  # noqa: E402
 
 
 class Item(BaseModel):
@@ -94,6 +95,37 @@ class InputErrorReportTests(unittest.TestCase):
 
 
 class CoreInputErrorIntegrationTests(unittest.TestCase):
+    def test_imported_field_errors_point_to_external_and_bundled_files(self) -> None:
+        from _case import TemplateProject
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = TemplateProject(Path(tmp))
+            p.write_models("from pydantic import BaseModel\n"
+                           "class Data(BaseModel):\n    clocks: dict[str, int]\n")
+            p.write_template("x.txt.j2", "{{ clocks }}")
+            p.write_json("domain-a.json", {"bus/cpu.core": []})
+            p.write_json("domain-b.json", {"bus": {}})
+            entry = "clocks: !include_unique [domain-a.json, domain-b.json]\n"
+            direct = p.write_yaml("entry.yaml", entry)
+            packed = p.write_yaml("packed.yaml", "# root.yaml\n" + entry
+                                  + '# domain-a.json\n{"bus/cpu.core": []}\n')
+            for source, origin in ((direct, "domain-a.json"),
+                                   (packed, str(Path("packed.yaml!") / "domain-a.json"))):
+                with self.subTest(source=source):
+                    buffer = StringIO()
+                    console = Console(file=buffer, width=180, theme=theme_for_background("dark"))
+                    with mock.patch("_utils._input_errors.jinja_error_console", return_value=console):
+                        with self.assertRaises(AlreadyReportedError):
+                            p.run(input_path=str(source))
+                    text = buffer.getvalue()
+                    rows = [line.lstrip("│ ") for line in text.splitlines()]
+                    for field, expected in (("clocks['bus/cpu.core']", origin),
+                                            ("clocks.bus", "domain-b.json")):
+                        index = next(i for i, row in enumerate(rows) if row.startswith(field + " "))
+                        self.assertTrue(rows[index + 1].startswith(expected + " "), text)
+                    self.assertNotIn("jinja_build_cfg_", text)
+                    self.assertTrue(p.output_is_empty())
+
     def test_models_can_resolve_files_beside_the_input(self) -> None:
         from _case import TemplateProject  # noqa: E402
 

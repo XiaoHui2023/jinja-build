@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,7 @@ class InputFieldError:
     kind: str
     message: str
     input_value: str
+    source: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,7 @@ def build_input_load_error_report(
     models_path: Path,
     models_type: type | None = None,
     stage: str,
+    sources: Mapping[tuple[Any, ...], Path] | None = None,
 ) -> InputLoadErrorReport:
     """从异常收集输入路径、模型类型与字段级详情。"""
     if isinstance(exc, ValidationError):
@@ -66,6 +68,7 @@ def build_input_load_error_report(
             models_path=models_path,
             models_type=models_type,
             stage=stage,
+            sources=sources or {},
         )
     if isinstance(exc, TypeError):
         return _report_from_type_error(
@@ -91,6 +94,7 @@ def print_input_model_error(
     models_path: Path,
     models_type: type | None = None,
     stage: str,
+    sources: Mapping[tuple[Any, ...], Path] | None = None,
 ) -> None:
     """用 Rich 打印输入配置载入或填入 models 时的错误。"""
     report = build_input_load_error_report(
@@ -99,6 +103,7 @@ def print_input_model_error(
         models_path=models_path,
         models_type=models_type,
         stage=stage,
+        sources=sources,
     )
     console = jinja_error_console()
     body: list[object] = [_meta_rows(report)]
@@ -112,7 +117,7 @@ def print_input_model_error(
                     ("收到", "error.line_body"),
                 ),
                 tuple(
-                    (item.loc, item.message, item.kind, item.input_value)
+                    (_field_with_source(item, input_path), item.message, item.kind, item.input_value)
                     for item in report.field_errors
                 ),
             )
@@ -154,19 +159,26 @@ def _report_from_validation_error(
     models_path: Path,
     models_type: type | None,
     stage: str,
+    sources: Mapping[tuple[Any, ...], Path],
 ) -> InputLoadErrorReport:
     model_name = models_type.__name__ if models_type is not None else "Model"
-    count = len(exc.errors())
+    errors = exc.errors()
+    count = len(errors)
     headline = f"{count} 处字段不符合 {model_name}"
-    field_errors = tuple(
-        InputFieldError(
-            loc=_format_loc(tuple(item.get("loc", ()))),
-            kind=str(item.get("type", "")),
+    field_errors = []
+    for item in errors:
+        location = tuple(item.get("loc", ()))
+        kind = str(item.get("type", ""))
+        source = sources.get(location)
+        if source is None and location and kind in {"missing", "missing_node_discriminator"}:
+            source = sources.get(location[:-1])
+        field_errors.append(InputFieldError(
+            loc=_format_loc(location),
+            kind=kind,
             message=str(item.get("msg", "")),
             input_value=_format_input_value(item.get("input")),
-        )
-        for item in exc.errors()
-    )
+            source=source,
+        ))
     hints = _model_field_hints(models_type)
     return InputLoadErrorReport(
         exc_type=type(exc).__name__,
@@ -175,7 +187,7 @@ def _report_from_validation_error(
         input_path=input_path,
         models_path=models_path.resolve(),
         models_type_name=model_name,
-        field_errors=field_errors,
+        field_errors=tuple(field_errors),
         hints=hints,
         context_path=input_path.resolve() if input_path else None,
         context_lineno=None,
@@ -249,9 +261,20 @@ def _format_loc(loc: Sequence[Any]) -> str:
     for item in loc[1:]:
         if isinstance(item, int):
             out += f"[{item}]"
-        else:
+        elif isinstance(item, str) and item.isidentifier():
             out += f".{item}"
+        else:
+            out += f"[{item!r}]"
     return out
+
+
+def _field_with_source(item: InputFieldError, entry: Path | None) -> str:
+    source = item.source
+    if source is None or source == entry:
+        return item.loc
+    if entry is not None and source.is_relative_to(entry.parent):
+        source = source.relative_to(entry.parent)
+    return f"{item.loc}\n{source}"
 
 
 def _format_input_value(value: object) -> str:

@@ -6,14 +6,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-from configlib import load_config
+from configlib import ConfigDocument, load_config_with_sources
 from pydantic import BaseModel, ConfigDict, Field
 
 from _utils import jinja
 from jinja2.exceptions import TemplateError
 
 from _utils._cli_user_error import RenderFailure, raise_after_report
-from _utils._config_bundle import load_bundle_config
+from _utils._config_bundle import load_bundle_document
 from _utils._dynamic_loading import models_import_path
 from _utils._filters import build_model_method_filters
 from _utils._input_errors import print_input_model_error
@@ -149,7 +149,8 @@ class Core(BaseModel):
         models_path = self.models_path
         resolved_input = Path(input_path).resolve() if input_path else None
         try:
-            input_data = self._load_input_data(input_path)
+            document = self._load_input_data(resolved_input)
+            input_data = document.data
         except BaseException as exc:
             print_input_model_error(
                 exc,
@@ -177,6 +178,7 @@ class Core(BaseModel):
                 models_path=models_path,
                 models_type=models_type,
                 stage="model",
+                sources=document.sources,
             )
             raise_after_report(exc)
         if self.debug_models:
@@ -197,19 +199,19 @@ class Core(BaseModel):
             output_path=output_path,
         )
 
-    def _load_input_data(self, input_path: str | None) -> dict[str, object]:
+    def _load_input_data(self, input_path: Path | None) -> ConfigDocument:
         """读取一个输入配置文件。"""
         if not input_path:
-            return {}
+            return ConfigDocument({}, {})
 
-        path = Path(input_path).resolve()
-        loaded = load_bundle_config(path)
+        document = load_bundle_document(input_path)
+        if document is None:
+            document = load_config_with_sources(input_path)
+        loaded = document.data
         if loaded is None:
-            loaded = load_config(path)
-        if loaded is None:
-            return {}
+            return ConfigDocument({}, document.sources)
         if isinstance(loaded, Mapping):
-            return dict(loaded)
+            return document
         raise TypeError(f"Input config must be a mapping, got {type(loaded).__name__}")
 
     def _build_template_extras(

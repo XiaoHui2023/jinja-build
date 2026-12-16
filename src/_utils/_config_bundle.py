@@ -6,7 +6,7 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from configlib import is_yaml, load_config, yaml_include_paths
+from configlib import ConfigDocument, is_yaml, load_config_with_sources, yaml_include_paths
 
 _BUNDLE_MARKER = re.compile(
     r"^\s*#\s*([\w./\\-]+\.(?:ya?ml|json5?|toml))\s*$",
@@ -86,7 +86,7 @@ def _materialize_includes(root: Path, bundle_dir: Path, entry: Path) -> None:
             pending.append(target)
 
 
-def load_bundle_config(path: Path) -> dict[str, object] | None:
+def load_bundle_document(path: Path) -> ConfigDocument | None:
     """加载 ``# 文件名`` 多段捆绑配置；非捆绑文件返回 ``None``。"""
     text = path.read_text(encoding="utf-8")
     if not is_config_bundle_text(text):
@@ -110,19 +110,33 @@ def load_bundle_config(path: Path) -> dict[str, object] | None:
 
         entry = _bundle_path(root, root / _normalize_section_name(sections[0][0]))
         _materialize_includes(root, bundle_dir, entry)
-        loaded = load_config(entry)
-        if loaded is None:
-            return {}
-        if isinstance(loaded, Mapping):
-            return dict(loaded)
+        document = load_config_with_sources(entry)
+        loaded = document.data
+        if loaded is None or isinstance(loaded, Mapping):
+            def display_path(source: Path) -> Path:
+                if not source.is_relative_to(root):
+                    return source
+                relative = source.relative_to(root)
+                return Path(f"{path}!") / relative if source in seen else bundle_dir / relative
+
+            return ConfigDocument(
+                dict(loaded) if loaded is not None else {},
+                {location: display_path(source) for location, source in document.sources.items()},
+            )
         raise TypeError(
             f"捆绑配置入口 {sections[0][0]!r} 须解析为 mapping，"
             f"实际为 {type(loaded).__name__}"
         )
 
 
+def load_bundle_config(path: Path) -> dict[str, object] | None:
+    document = load_bundle_document(path)
+    return document.data if document is not None else None
+
+
 __all__ = [
     "is_config_bundle_text",
     "load_bundle_config",
+    "load_bundle_document",
     "parse_config_bundle",
 ]
