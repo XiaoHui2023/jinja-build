@@ -94,6 +94,39 @@ class InputErrorReportTests(unittest.TestCase):
 
 
 class CoreInputErrorIntegrationTests(unittest.TestCase):
+    def test_models_can_resolve_files_beside_the_input(self) -> None:
+        from _case import TemplateProject  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = TemplateProject(Path(tmp))
+            inputs = p.root / "inputs"
+            inputs.mkdir()
+            (inputs / "data").mkdir()
+            (inputs / "data/peer.txt").write_text("from input directory", encoding="utf-8")
+            plain = p.write_json("inputs/plain.json", {})
+            bundled = p.write_yaml("inputs/packed.yaml", "#nested/entry.yaml\n{}\n")
+            p.write_models(textwrap.dedent(
+                """
+                class Models:
+                    def __init__(self, text="constructor"):
+                        self.text = text
+
+                    @classmethod
+                    def model_validate_with_yaml_dir(cls, data, *, yaml_dir=None):
+                        return cls((yaml_dir / "data/peer.txt").read_text(encoding="utf-8"), **data)
+                """
+            ))
+            p.write_template("x.txt.j2", "{{ text }}\n")
+            for source in (plain, bundled):
+                with self.subTest(source=source.name):
+                    p.run(input_path=str(source))
+                    self.assertEqual(p.read_output_text("x.txt"), "from input directory")
+            p.run(input_path=str(inputs))
+            for source in (plain, bundled):
+                self.assertEqual(p.read_output_text(f"{source.stem}/x.txt"), "from input directory")
+            p.run()
+            self.assertEqual(p.read_output_text("x.txt"), "constructor")
+
     def test_pydantic_validation_still_raises(self) -> None:
         from _case import TemplateProject  # noqa: E402
 

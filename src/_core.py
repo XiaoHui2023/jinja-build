@@ -165,7 +165,11 @@ class Core(BaseModel):
                 input_data,
             )
         try:
-            input_model = models_type(**input_data)
+            validate_relative_input = getattr(models_type, "model_validate_with_yaml_dir", None)
+            if resolved_input is not None and callable(validate_relative_input):
+                input_model = validate_relative_input(input_data, yaml_dir=resolved_input.parent)
+            else:
+                input_model = models_type(**input_data)
         except BaseException as exc:
             print_input_model_error(
                 exc,
