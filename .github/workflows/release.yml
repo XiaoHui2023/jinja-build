@@ -35,6 +35,24 @@ jobs:
             -o .release-smoke/third-party-rich
           grep -q "models.py" .release-smoke/third-party-rich/out
 
+      - name: Check unstyled input diagnostics in frozen executable
+        shell: bash
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf -- "$scratch"' EXIT
+          printf 'data: !include absent.json\n' > "$scratch/input.yaml"
+          status=0
+          COLUMNS=240 ./dist/jinja-build -t examples/filters -i "$scratch/input.yaml" \
+            -o "$scratch/output" --theme none > "$scratch/error.log" 2>&1 || status=$?
+          cat "$scratch/error.log"
+          test "$status" -eq 1
+          grep -Fq FileNotFoundError "$scratch/error.log"
+          grep -Fq absent.json "$scratch/error.log"
+          if grep -Eq "MissingStyle|Traceback|"$'\033' "$scratch/error.log"; then
+            exit 1
+          fi
+          test -z "$(find "$scratch" -path "$scratch/output/*" -type f -print -quit)"
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-release

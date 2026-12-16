@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "skills": [
+    {"id": "project-skill-manifest-policy", "scope": "user", "sha256": "d2bbe9a4c754d5b51d83e6b4959b296032bf8797d154124b799d21d63d9459cd"},
+    {"id": "project-evolution-engine", "scope": "user", "sha256": "a9092278becec9c2d9c79288a8adc44db44f1f1921c084d16610966e1ed3cf6f"}
+  ]
+}

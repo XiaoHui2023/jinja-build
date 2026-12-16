@@ -1,7 +1,7 @@
 ---
-name: python-project-session-manifest
+name: project-preload-skills
 description: >-
-  jinja-build 三件套之一：会话预加载顺序与「用过的 skill」。设计笔记与 changelog 为另两个项目内 skill。
+  jinja-build 项目会话预加载入口。
 ---
 
 # 预加载 · 会话清单
@@ -12,14 +12,20 @@ description: >-
 
 1. `~/.cursor/skills/python-project-ai/SKILL.md`
 2. `~/.cursor/skills/project-skill-manifest-policy/SKILL.md`
-3. `.cursor/skills/python-project-design-notes/SKILL.md`
-4. `.cursor/skills/python-project-changelog/SKILL.md`
-5. `~/.cursor/skills/python-doc-comments/SKILL.md`
-6. `~/.cursor/skills/python-script-environment-variables/SKILL.md`
+3. `~/.cursor/skills/project-evolution-engine/SKILL.md`
+4. `~/.cursor/skills/doc-surface-roles-zh/SKILL.md`
+5. `~/.cursor/skills/forbidden-doc-comment-vocabulary/SKILL.md`
+6. `~/.cursor/skills/markdown-authoring-zh/SKILL.md`
+7. `~/.cursor/skills/python-doc-comments/SKILL.md`
+8. `~/.cursor/skills/python-script-environment-variables/SKILL.md`
+9. `.cursor/skills/project-design-notes/SKILL.md`
+10. `.cursor/skills/project-changelog/SKILL.md`
+11. `.cursor/skills/project-goals/SKILL.md`
+12. `.cursor/skills/project-worklog/SKILL.md`
 
 可选（改动较多时）：
 
-7. `~/.cursor/skills/agent-codegen-self-review/SKILL.md`
+参见 `~/.cursor/skills/agent-codegen-self-review/SKILL.md`。
 
 **本仓库无** `api`/`impl` callback 分层；勿预加载 `callback-api-impl-layers`、`impl-sink-rich-logging` 等，除非 design-notes 明确要求。
 
@@ -28,12 +34,12 @@ description: >-
 ## 本仓库预加载维护说明
 
 - 仅改「初始化加载」列表；口径与 changelog 写法见用户根 **`agent-project-design-notes`**、**`agent-project-changelog`**。
-- 首次为三件套建库：Read **`agent-project-init`**（一次性）。
+- 首次接入按 `agent-project-init`。
 
 ## 同伴 skill 存放约定
 
 - **默认**：`~/.cursor/skills/<name>/SKILL.md`，除非用户要求写在项目下。
-- **项目内**仅保留三件套：本文件、**design-notes**、**changelog**。
+- **项目内**维护本入口、设计笔记、变更记录、目标和工作记录。
 
 ## 用过的 skill（追加记录）
 

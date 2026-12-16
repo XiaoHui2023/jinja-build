@@ -1,5 +1,7 @@
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -105,6 +107,29 @@ class MainThemeArgTests(unittest.TestCase):
         ):
             args = get_args()
         self.assertEqual(args.theme, "light")
+
+    def test_none_theme_preserves_input_error_without_terminal_styles(self) -> None:
+        from _case import TemplateProject
+
+        with tempfile.TemporaryDirectory() as directory:
+            project = TemplateProject(Path(directory))
+            project.write_models("from pydantic import BaseModel\nclass Models(BaseModel):\n    freq: int\n")
+            project.write_template("out.txt.j2", "{{ freq }}")
+            config = project.write_json("clock.json", {"freq": "invalid"})
+            result = subprocess.run(
+                [sys.executable, str(SRC / "__main__.py"), "-t", str(project.template),
+                 "-i", str(config), "-o", str(project.output), "--theme", "none"],
+                capture_output=True, text=True, encoding="utf-8", timeout=20,
+                env=os.environ | {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "COLUMNS": "240"},
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn("ValidationError", output)
+        self.assertIn("freq", output)
+        self.assertIn("clock.json", output)
+        self.assertNotIn("Traceback", output)
+        self.assertNotIn("\x1b", output)
 
 
 if __name__ == "__main__":
