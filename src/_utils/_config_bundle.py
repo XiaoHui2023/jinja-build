@@ -6,13 +6,12 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from configlib import load_config
+from configlib import is_yaml, load_config, yaml_include_paths
 
 _BUNDLE_MARKER = re.compile(
     r"^\s*#\s*([\w./\\-]+\.(?:ya?ml|json5?|toml))\s*$",
     re.IGNORECASE,
 )
-_INCLUDE_REF = re.compile(r"!include\s+(\S+)")
 
 
 def is_config_bundle_text(text: str) -> bool:
@@ -51,16 +50,40 @@ def parse_config_bundle(text: str) -> list[tuple[str, str]]:
     return sections
 
 
-def _collect_include_refs(sections: list[tuple[str, str]]) -> set[str]:
-    refs: set[str] = set()
-    for _, content in sections:
-        for match in _INCLUDE_REF.finditer(content):
-            refs.add(match.group(1).replace("\\", "/"))
-    return refs
-
-
 def _normalize_section_name(name: str) -> str:
     return name.replace("\\", "/")
+
+
+def _bundle_path(root: Path, path: Path) -> Path:
+    target = path.resolve()
+    if not target.is_relative_to(root):
+        raise ValueError(f"捆绑配置路径超出临时目录: {path}")
+    return target
+
+
+def _materialize_includes(root: Path, bundle_dir: Path, entry: Path) -> None:
+    visited: set[Path] = set()
+    pending = [entry]
+    while pending:
+        source = pending.pop()
+        if source in visited or not is_yaml(str(source)):
+            continue
+        visited.add(source)
+        name = source.relative_to(root)
+        refs = yaml_include_paths(source.read_text(encoding="utf-8"), source_name=str(name))
+        for ref in refs:
+            relative = Path(ref)
+            if relative.is_absolute():
+                # The config loader reads explicit absolute paths without materialization.
+                continue
+            target = _bundle_path(root, source.parent / relative)
+            if not target.exists():
+                external = bundle_dir / target.relative_to(root)
+                if not external.is_file():
+                    raise FileNotFoundError(f"{name}: {ref} ({external})")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(external, target)
+            pending.append(target)
 
 
 def load_bundle_config(path: Path) -> dict[str, object] | None:
@@ -73,35 +96,20 @@ def load_bundle_config(path: Path) -> dict[str, object] | None:
     if not sections:
         return None
 
-    seen: set[str] = set()
-    for name, _ in sections:
-        norm = _normalize_section_name(name)
-        if norm in seen:
-            raise ValueError(f"捆绑配置中重复的文件名: {name!r}")
-        seen.add(norm)
-
     bundle_dir = path.parent.resolve()
-    include_refs = _collect_include_refs(sections)
-
     with tempfile.TemporaryDirectory(prefix="jinja_build_cfg_") as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
+        seen: set[Path] = set()
         for name, content in sections:
-            dest = root / _normalize_section_name(name)
+            dest = _bundle_path(root, root / _normalize_section_name(name))
+            if dest in seen:
+                raise ValueError(f"捆绑配置中重复的文件名: {name!r}")
+            seen.add(dest)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
 
-        for rel in include_refs:
-            norm = _normalize_section_name(rel)
-            if (root / norm).exists():
-                continue
-            external = (bundle_dir / rel).resolve()
-            if not external.is_file():
-                continue
-            dest = root / norm
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(external, dest)
-
-        entry = root / _normalize_section_name(sections[0][0])
+        entry = _bundle_path(root, root / _normalize_section_name(sections[0][0]))
+        _materialize_includes(root, bundle_dir, entry)
         loaded = load_config(entry)
         if loaded is None:
             return {}

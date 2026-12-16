@@ -5,12 +5,14 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
+from _utils import _config_bundle as bundle_module  # noqa: E402
 from _utils._config_bundle import (  # noqa: E402
     is_config_bundle_text,
     load_bundle_config,
@@ -79,6 +81,49 @@ class TestConfigBundle(unittest.TestCase):
             path = Path(tmp) / "plain.yaml"
             path.write_text(text, encoding="utf-8")
             self.assertIsNone(load_bundle_config(path))
+
+    def test_strict_bundle_imports_nested_external_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "domain.json").write_text('{"ref": {"freq": 24}}', encoding="utf-8")
+            (root / "nested").mkdir()
+            (root / "nested/live.yaml").write_text("!include_unique [../domain.json]\n", encoding="utf-8")
+            bundle = root / "bundle.yaml"
+            bundle.write_text("#entry.yaml\nnodes: !include nested/live.yaml\n", encoding="utf-8")
+            self.assertEqual(load_bundle_config(bundle), {"nodes": {"ref": {"freq": 24}}})
+            (root / "domain.json").unlink()
+            with self.assertRaisesRegex(FileNotFoundError, r"live.yaml: ../domain.json"):
+                load_bundle_config(bundle)
+
+    def test_bundle_section_cannot_write_outside_temporary_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "bundle.yaml"
+            bundle.write_text("#../outside.yaml\nvalue: 1\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "捆绑配置路径超出临时目录"):
+                load_bundle_config(bundle)
+
+    def test_shared_external_document_is_discovered_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "shared.yaml").write_text("!include_unique [domain.json]\n", encoding="utf-8")
+            (root / "domain.json").write_text('{"ref": 24}', encoding="utf-8")
+            for label in ("left", "right"):
+                (root / f"{label}.yaml").write_text("!include shared.yaml\n", encoding="utf-8")
+            bundle = root / "bundle.yaml"
+            bundle.write_text("#entry.yaml\nleft: !include left.yaml\nright: !include right.yaml\n",
+                              encoding="utf-8")
+            with mock.patch.object(bundle_module, "yaml_include_paths",
+                                   wraps=bundle_module.yaml_include_paths) as read_paths:
+                self.assertEqual(load_bundle_config(bundle), {"left": {"ref": 24}, "right": {"ref": 24}})
+            inspected = [call.kwargs["source_name"] for call in read_paths.call_args_list]
+            self.assertCountEqual(inspected, ["entry.yaml", "left.yaml", "right.yaml", "shared.yaml"])
+
+    def test_rejects_duplicate_resolved_section_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "bundle.yaml"
+            bundle.write_text("#a.yaml\nvalue: 1\n#sub/../a.yaml\nvalue: 2\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "捆绑配置中重复的文件名"):
+                load_bundle_config(bundle)
 
 
 if __name__ == "__main__":
