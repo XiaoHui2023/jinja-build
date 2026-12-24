@@ -66,7 +66,34 @@ def _invoke(binary: Path, template: Path, config: Path, output: Path, cwd: Path)
     )
 
 
-def check_archive(archive: Path, standalone: Path) -> None:
+def _check_linux_sources(notices: Path) -> None:
+    for name in ("libc6", "musl", "zlib1g"):
+        source = notices / f"ubuntu-{name}"
+        specs = list(source.glob("*.dsc"))
+        if len(specs) != 1 or not (source / "COPYRIGHT").read_bytes() or not (source / "SOURCE").read_bytes():
+            raise ValueError(f"Missing source materials for {name}")
+        verified = 0
+        in_hashes = False
+        for line in specs[0].read_text(encoding="utf-8").splitlines():
+            if line == "Checksums-Sha256:":
+                in_hashes = True
+            elif in_hashes and line.startswith(" "):
+                digest, length, name_in_spec = line.split()
+                if PurePosixPath(name_in_spec).name != name_in_spec or not _safe_name(name_in_spec):
+                    raise ValueError(f"Unsafe source file in {specs[0].name}")
+                file = source / name_in_spec
+                if file.stat().st_size != int(length) or _sha(file).hex() != digest:
+                    raise ValueError(f"Source checksum mismatch: {name_in_spec}")
+                verified += 1
+            elif in_hashes:
+                break
+        if not verified:
+            raise ValueError(f"Missing source checksums in {specs[0].name}")
+    if len(list((notices / "staticx").glob("staticx-*.tar.gz"))) != 1:
+        raise ValueError("Missing StaticX source archive")
+
+
+def check_archive(archive: Path, standalone: Path, *, require_linux_sources: bool = False) -> None:
     """Check the exact bundled binary and exercise every shipped example."""
     archive = archive.resolve(strict=True)
     standalone = standalone.resolve(strict=True)
@@ -91,6 +118,8 @@ def check_archive(archive: Path, standalone: Path) -> None:
                 for item in matches[0].rglob("*")
             ):
                 raise ValueError(f"Missing or empty release notices for {component}")
+        if require_linux_sources:
+            _check_linux_sources(notices)
         examples = bundle / "examples"
         if {path.name for path in examples.iterdir() if path.is_dir()} != EXAMPLES.keys():
             raise ValueError("each bundled example must have a frozen smoke assertion")
@@ -147,5 +176,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("standalone", type=Path)
+    parser.add_argument("--require-linux-sources", action="store_true")
     args = parser.parse_args()
-    check_archive(args.archive, args.standalone)
+    check_archive(args.archive, args.standalone, require_linux_sources=args.require_linux_sources)

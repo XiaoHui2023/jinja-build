@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import platform
 import re
@@ -74,7 +75,7 @@ def assemble(dist: pathlib.Path) -> pathlib.Path:
         for rel in RELEASE_PATHS:
             _copy_release_item(ROOT / rel, bundle / rel)
         candidate = pathlib.Path(shutil.make_archive(str(staging / tag), fmt, staging, tag))
-        check_archive(candidate, binary)
+        check_archive(candidate, binary, require_linux_sources=os.getenv("JINJA_BUILD_STAGE_LINUX_NOTICES") == "1")
         return candidate.replace(dist / candidate.name)
 
 

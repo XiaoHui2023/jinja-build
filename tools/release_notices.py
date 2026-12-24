@@ -6,6 +6,7 @@ from base64 import b64decode
 from importlib import metadata
 import json
 from pathlib import Path
+from packaging.utils import canonicalize_name
 import platform
 import shutil
 import ssl
@@ -43,9 +44,35 @@ def _python_license() -> bytes:
     return _upstream_file("python/cpython", f"v{platform.python_version()}", "LICENSE")
 
 
-def stage_notices(stage: Path, module_names: list[str], binaries: list) -> None:
+def _stage_conda_notices(stage: Path, binaries: list) -> None:
+    base = Path(sys.base_prefix).resolve()
+    conda_metadata = base / "conda-meta"
+    if not conda_metadata.is_dir():
+        return
+    paths = {
+        Path(source).resolve().relative_to(base).as_posix()
+        for _, source, *_ in binaries if Path(source).resolve().is_relative_to(base)
+    }
+    for item in sorted(conda_metadata.glob("*.json")):
+        record = json.loads(item.read_text("utf-8"))
+        files = paths.intersection(record.get("files", ()))
+        if not files or record["name"] in {"python", "openssl"}:
+            continue
+        cache = base / "pkgs" / item.stem / "info"
+        if not (cache / "licenses").is_dir():
+            raise ValueError(f"Missing build package licenses for {item.stem}: {sorted(files)}")
+        target = stage / f"conda-{item.stem}"
+        shutil.copytree(cache / "licenses", target, dirs_exist_ok=True)
+        identity = {key: record.get(key) for key in ("name", "version", "build", "url", "sha256", "license")}
+        identity["binaries"] = sorted(files)
+        (target / "SOURCE.json").write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")
+
+
+def stage_notices(
+    stage: Path, module_names: list[str], binaries: list, explicit_distributions: tuple[str, ...]
+) -> None:
     owners = metadata.packages_distributions()
-    distributions = {"pyinstaller"}
+    distributions = {"pyinstaller", *explicit_distributions}
     distributions.update(
         dist for name in module_names for dist in owners.get(name.split(".", 1)[0], ())
     )
@@ -53,7 +80,8 @@ def stage_notices(stage: Path, module_names: list[str], binaries: list) -> None:
     runtime = stage / f"CPython-{platform.python_version()}"
     runtime.mkdir(exist_ok=True)
     (runtime / "LICENSE.txt").write_bytes(_python_license())
-    for name in sorted(distributions - FIRST_PARTY, key=str.casefold):
+    _stage_conda_notices(stage, binaries)
+    for name in sorted({canonicalize_name(name) for name in distributions} - FIRST_PARTY):
         dist = metadata.distribution(name)
         target = stage / f"{name}-{dist.version}"
         notices = [path for path in dist.files or () if _licensed_file(path)]

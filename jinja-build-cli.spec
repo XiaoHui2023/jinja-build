@@ -20,6 +20,7 @@ sys.path.insert(0, str(repo_root / "tools"))
 from release_notices import NOTICE_DIR, stage_notices
 
 entry = repo_root / "src" / "__main__.py"
+external_model_packages = ("rich",)
 
 a = Analysis(
     [str(entry)],
@@ -27,7 +28,8 @@ a = Analysis(
     binaries=[],
     datas=[],
     # External models run after the module graph has been frozen.
-    hiddenimports=["graphlib", *collect_submodules("rich")],
+    hiddenimports=["graphlib", *(name for package in external_model_packages
+                                for name in collect_submodules(package))],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -39,7 +41,7 @@ a = Analysis(
 )
 
 notices = repo_root / "build" / NOTICE_DIR
-stage_notices(notices, [name for name, *_ in a.pure], a.binaries)
+stage_notices(notices, [name for name, *_ in a.pure], a.binaries, external_model_packages)
 a.datas += [
     (f"{NOTICE_DIR}/{path.relative_to(notices).as_posix()}", str(path), "DATA")
     for path in sorted(notices.rglob("*")) if path.is_file()

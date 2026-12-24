@@ -27,7 +27,7 @@ jobs:
         run: |
           set -- dist/jinja-build-*-linux.tar.gz
           test "$#" -eq 1
-          python3 tools/check_frozen_release.py "$1" dist/jinja-build
+          python3 tools/check_frozen_release.py "$1" dist/jinja-build --require-linux-sources
 
       - uses: actions/upload-artifact@v4
         with:
@@ -144,4 +144,4 @@ jobs:
           (cd downloaded-assets && sha256sum --check SHA256SUMS)
           set -- downloaded-assets/jinja-build-*-linux.tar.gz
           test "$#" -eq 1
-          python3 tools/check_frozen_release.py "$1" downloaded-assets/jinja-build
+          python3 tools/check_frozen_release.py "$1" downloaded-assets/jinja-build --require-linux-sources
