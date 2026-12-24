@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from base64 import b64decode
+from hashlib import new as new_digest
 from importlib import metadata
 import json
 from pathlib import Path
@@ -10,7 +11,10 @@ from packaging.utils import canonicalize_name
 import platform
 import shutil
 import ssl
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
+from urllib.parse import urlparse
 from urllib.request import urlopen
 
 from check_frozen_release import NOTICE_DIR
@@ -44,6 +48,50 @@ def _python_license() -> bytes:
     return _upstream_file("python/cpython", f"v{platform.python_version()}", "LICENSE")
 
 
+def _copy_conda_licenses(info: Path, target: Path) -> bool:
+    licenses = info / "licenses"
+    if licenses.is_dir() and any(path.is_file() for path in licenses.rglob("*")):
+        shutil.copytree(licenses, target, dirs_exist_ok=True)
+        return True
+    recipe = info / "recipe"
+    files = [path for path in recipe.rglob("*") if path.is_file() and _licensed_file(path)]
+    if not files:
+        return False
+    target.mkdir(parents=True, exist_ok=True)
+    for path in files:
+        output = target / path.relative_to(recipe)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, output)
+    return True
+
+
+def _restore_conda_licenses(base: Path, record: dict, target: Path) -> None:
+    url = record.get("url") or ""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname != "repo.anaconda.com" or not parsed.path.startswith("/pkgs/"):
+        raise ValueError(f"Unverified package origin for {target.name}")
+    algorithm = "sha256" if record.get("sha256") else "md5"
+    if not record.get(algorithm):
+        raise ValueError(f"Missing package digest for {target.name}")
+    with TemporaryDirectory(prefix="conda-notice-", dir=target.parent) as folder:
+        directory = Path(folder)
+        archive = directory / Path(parsed.path).name
+        digest = new_digest(algorithm, usedforsecurity=False)
+        with urlopen(url, timeout=30) as source, archive.open("wb") as local:
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+                local.write(chunk)
+        if digest.hexdigest() != record[algorithm]:
+            raise ValueError(f"Package digest mismatch for {target.name}")
+        unpacked = directory / "unpacked"
+        subprocess.run(
+            [str(base / "bin/cph"), "extract", "--dest", str(unpacked), "--info", str(archive)],
+            check=True, timeout=60,
+        )
+        if not _copy_conda_licenses(unpacked / "info", target):
+            raise ValueError(f"Missing license files in exact package for {target.name}")
+
+
 def _stage_conda_notices(stage: Path, binaries: list) -> None:
     base = Path(sys.base_prefix).resolve()
     conda_metadata = base / "conda-meta"
@@ -59,10 +107,9 @@ def _stage_conda_notices(stage: Path, binaries: list) -> None:
         if not files or record["name"] in {"python", "openssl"}:
             continue
         cache = base / "pkgs" / item.stem / "info"
-        if not (cache / "licenses").is_dir():
-            raise ValueError(f"Missing build package licenses for {item.stem}: {sorted(files)}")
         target = stage / f"conda-{item.stem}"
-        shutil.copytree(cache / "licenses", target, dirs_exist_ok=True)
+        if not _copy_conda_licenses(cache, target):
+            _restore_conda_licenses(base, record, target)
         identity = {key: record.get(key) for key in ("name", "version", "build", "url", "sha256", "license")}
         identity["binaries"] = sorted(files)
         (target / "SOURCE.json").write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")
