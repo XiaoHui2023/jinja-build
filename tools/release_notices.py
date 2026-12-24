@@ -20,6 +20,12 @@ from urllib.request import urlopen
 from check_frozen_release import NOTICE_DIR
 
 FIRST_PARTY = {"jinja-build", "python-library-configlib"}
+UPSTREAM_LICENSE_FILES = {
+    ("bzip2", "1.0.8"): (
+        "https://gitlab.com/bzip2/bzip2/-/raw/bzip2-1.0.8/LICENSE",
+        "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3",
+    ),
+}
 
 
 def _licensed_file(path: Path) -> bool:
@@ -88,8 +94,19 @@ def _restore_conda_licenses(base: Path, record: dict, target: Path) -> None:
             [str(base / "bin/cph"), "extract", "--dest", str(unpacked), "--info", str(archive)],
             check=True, timeout=60,
         )
-        if not _copy_conda_licenses(unpacked / "info", target):
-            raise ValueError(f"Missing license files in exact package for {target.name}")
+        if _copy_conda_licenses(unpacked / "info", target):
+            return
+    upstream = UPSTREAM_LICENSE_FILES.get((record["name"], record["version"]))
+    if upstream is None:
+        raise ValueError(f"Missing license files in exact package for {target.name}")
+    source_url, sha256 = upstream
+    with urlopen(source_url, timeout=20) as source:
+        content = source.read(64 * 1024)
+    if new_digest("sha256", content).hexdigest() != sha256:
+        raise ValueError(f"Upstream license checksum mismatch for {target.name}")
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "LICENSE").write_bytes(content)
+    (target / "LICENSE_SOURCE").write_text(source_url + "\n", encoding="utf-8")
 
 
 def _stage_conda_notices(stage: Path, binaries: list) -> None:
