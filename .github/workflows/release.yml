@@ -47,12 +47,21 @@ jobs:
         shell: cmd
         run: call tools\pack.bat
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          if-no-files-found: error
+          path: dist/jinja-build-*-windows.zip
+
   publish-release:
     needs: [build-linux-ubuntu16, verify-windows]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    concurrency:
+      group: publish-jinja-build-release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,41 +92,56 @@ jobs:
           PY
           )"
           test -n "$version"
-          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+          tag="v${version}"
+          tag_object="$(git ls-remote --exit-code origin "refs/tags/$tag" | cut -f1)"
+          test -n "$tag_object"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "tag_object=$tag_object" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
         with:
           name: linux-release
           path: release-assets
 
-      - name: Move release tag
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -fa "${{ steps.release.outputs.tag }}" -m "Release ${{ steps.release.outputs.tag }}"
-          git push origin "${{ steps.release.outputs.tag }}" --force
-
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/download-artifact@v4
         with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          generate_release_notes: false
-          fail_on_unmatched_files: true
-          overwrite_files: true
-          files: release-assets/**
+          name: windows-release
+          path: release-assets
+
+      - name: Prepare release provenance
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          TAG_OBJECT: ${{ steps.release.outputs.tag_object }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$TAG_OBJECT"
+          printf 'Source commit: %s\nTag object: %s\nWorkflow run: %s/%s/actions/runs/%s\n' \
+            "$GITHUB_SHA" "$TAG_OBJECT" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" \
+            > release-assets/build-source.txt
+          (cd release-assets && sha256sum * > ../SHA256SUMS && mv ../SHA256SUMS .)
+
+      - name: Upload to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          gh release view "$RELEASE_TAG" --json tagName --jq .tagName | grep -Fx "$RELEASE_TAG"
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber
 
       - name: Verify uploaded assets
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          TAG_OBJECT: ${{ steps.release.outputs.tag_object }}
         run: |
-          test "$(git rev-list -n1 "$RELEASE_TAG")" = "$GITHUB_SHA"
+          test "$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$TAG_OBJECT"
           for asset in release-assets/*; do
             name="${asset##*/}"
             gh release download "$RELEASE_TAG" --pattern "$name" --dir downloaded-assets
             cmp "$asset" "downloaded-assets/$name"
           done
+          (cd downloaded-assets && sha256sum --check SHA256SUMS)
           set -- downloaded-assets/jinja-build-*-linux.tar.gz
           test "$#" -eq 1
           python3 tools/check_frozen_release.py "$1" downloaded-assets/jinja-build

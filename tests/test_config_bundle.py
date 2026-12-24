@@ -19,6 +19,37 @@ from _utils._config_bundle import (  # noqa: E402
 
 
 class TestConfigBundle(unittest.TestCase):
+    def test_resolves_all_external_references_from_including_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "nested").mkdir()
+            (root / "nested" / "a.yaml").write_text("left: 1\n", encoding="utf-8")
+            (root / "nested" / "local.yaml").write_text("left: 0\n", encoding="utf-8")
+            (root / "nested" / "b.yaml").write_text(
+                "right: !include inner.yaml\n", encoding="utf-8"
+            )
+            (root / "nested" / "inner.yaml").write_text("2\n", encoding="utf-8")
+            path = root / "bundle.yaml"
+            path.write_text(
+                "#entry.yaml\nvalues: !include nested/parts.yaml\n"
+                "#nested/parts.yaml\n!include a.yaml b.yaml local.yaml\n"
+                "#nested/local.yaml\nleft: 3\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(load_bundle_config(path), {"values": {"left": 3, "right": 2}})
+
+    def test_rejects_escaping_and_alias_sections(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bundle.yaml"
+            for marker, diagnostic in (
+                ("../outside.yaml", "escapes its root"),
+                ("nested/../entry.yaml", "重复"),
+            ):
+                with self.subTest(marker=marker):
+                    path.write_text(f"#entry.yaml\na: 1\n#{marker}\na: 2\n", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        load_bundle_config(path)
+
     def test_parse_sections(self) -> None:
         text = textwrap.dedent(
             """

@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from check_frozen_release import check_archive
+from release_notices import NOTICE_DIR
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -69,6 +70,7 @@ def assemble(dist: pathlib.Path) -> pathlib.Path:
         bundle = staging / tag
         bundle.mkdir()
         shutil.copy2(binary, bundle / binary.name)
+        shutil.copytree(ROOT / "build" / NOTICE_DIR, bundle / NOTICE_DIR)
         for rel in RELEASE_PATHS:
             _copy_release_item(ROOT / rel, bundle / rel)
         candidate = pathlib.Path(shutil.make_archive(str(staging / tag), fmt, staging, tag))

@@ -24,6 +24,8 @@ EXAMPLES = {
     "third-party-rich": ("out", "├── models.py"),
 }
 
+NOTICE_DIR = "THIRD_PARTY_LICENSES"
+
 
 def _sha(path: Path) -> bytes:
     digest = hashlib.sha256()
@@ -81,6 +83,14 @@ def check_archive(archive: Path, standalone: Path) -> None:
         binary = bundle / standalone.name
         if _sha(binary) != _sha(standalone):
             raise ValueError("standalone binary differs from the bundled binary")
+        notices = bundle / NOTICE_DIR
+        for component in ("CPython", "pyinstaller", "rich"):
+            matches = list(notices.glob(f"{component}-*"))
+            if len(matches) != 1 or not any(
+                item.is_file() and item.stat().st_size
+                for item in matches[0].rglob("*")
+            ):
+                raise ValueError(f"Missing or empty release notices for {component}")
         examples = bundle / "examples"
         if {path.name for path in examples.iterdir() if path.is_dir()} != EXAMPLES.keys():
             raise ValueError("each bundled example must have a frozen smoke assertion")
@@ -96,9 +106,30 @@ def check_archive(archive: Path, standalone: Path) -> None:
                 raise ValueError(f"{name}: missing expected rendered content {expected!r}")
             if name == "optional-output" and {path.name for path in output.iterdir()} != {"always", "optional_readme"}:
                 raise ValueError("unexpected optional output files")
+        (work / "a.yaml").write_text("source: []\n", encoding="utf-8")
+        (work / "b.yaml").write_text("sink: [source]\n", encoding="utf-8")
+        yaml_cases = {
+            "adjacent": "dependencies:\n  !include a.yaml\n  # comment\n  !include b.yaml\n",
+            "bundle": "#entry.yaml\ndependencies: !include sections/deps.yaml\n"
+                      "#sections/deps.yaml\n!include ../a.yaml ../b.yaml\n",
+            "literal": "note: !!str |-\n  !include absent.json\n"
+                       "dependencies: !include a.yaml b.yaml\n",
+        }
+        for name, content in yaml_cases.items():
+            config = work / f"{name}.yaml"
+            config.write_text(content, encoding="utf-8")
+            output = work / name
+            result = _invoke(binary, examples / "graph-model", config, output, cwd)
+            if result.returncode:
+                raise ValueError(f"{name} exited {result.returncode}: {(result.stderr + result.stdout)!r}")
+            if (output / "order").read_text(encoding="utf-8").strip() != "order=source,sink":
+                raise ValueError(f"{name}: wrong dependency order")
+        (work / "include-loop.yaml").write_text("!include yaml-cycle.yaml\n", encoding="utf-8")
         for name, example, contents, expected in (
             ("cycle", "graph-model", "dependencies: {a: [b], b: [a]}\n", (b"ValidationError", b"dependency cycle")),
             ("missing-include", "filters", "data: !include absent.json\n", (b"FileNotFoundError", b"absent.json")),
+            ("yaml-cycle", "graph-model", "dependencies: !include include-loop.yaml\n", (b"ValueError", b"include-loop.yaml")),
+            ("misspelled-tag", "graph-model", "dependencies:\n  !inculde a.yaml\n", (b"ConstructorError", b"!inculde")),
         ):
             config = work / f"{name}.yaml"
             config.write_text(contents, encoding="utf-8")
@@ -109,7 +140,7 @@ def check_archive(archive: Path, standalone: Path) -> None:
                     or any(token in error for token in (b"Traceback", b"MissingStyle", b"\x1b", b"ModuleNotFoundError"))
                     or any(path.is_file() for path in output.rglob("*"))):
                 raise ValueError(f"{name}: wrong failure ({result.returncode}): {error!r}")
-    print(f"Frozen archive passed: {len(EXAMPLES)} examples, 2 rejected inputs")
+    print(f"Frozen archive passed: {len(EXAMPLES)} examples, {len(yaml_cases)} include cases, 4 rejected inputs")
 
 
 if __name__ == "__main__":
