@@ -1,0 +1,11 @@
+{
+  "id": "2026-12-24-frozen-template-imports",
+  "status": "open",
+  "source": "user_feedback",
+  "user_feedback": {
+    "summary": "别机缺少 graphlib；打包发布之前需要充分覆盖测试，全面分析解决。",
+    "failure": "本机现存冻结版 EXE 运行 Clock Tree 真实模板时退出 1，外部模型导入 graphlib 报 ModuleNotFoundError。",
+    "required_fix": "在生成器打包边界修复，并让真实解包制品跑到动态模型依赖及失败分支。"
+  },
+  "natural_reproduction_plan": ["用现存 dist/jinja-build.exe 和 Clock Tree example.yaml 走公开生成入口；区分别机未知制品。"]
+}

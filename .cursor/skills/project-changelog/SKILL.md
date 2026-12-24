@@ -9,6 +9,10 @@ description: >-
 
 （最新在上。规则见 `~/.cursor/skills/agent-project-changelog/SKILL.md`。）
 
+## 2026-12-24
+
+- 收集外部模板按需导入的 `graphlib`；Windows 与 Linux 包在放行前用解包二进制验证随包示例、环路和缺文件错误。
+
 ## 2026-12-16
 
 - 修复 `--theme none` 掩盖原始输入异常的问题；冻结程序的发布门增加缺失引用回归。

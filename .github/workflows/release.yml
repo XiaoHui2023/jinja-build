@@ -3,10 +3,12 @@ name: Release
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-linux-ubuntu16:
@@ -20,38 +22,12 @@ jobs:
       - name: Fix dist permissions
         run: sudo chown -R "$(id -u):$(id -g)" dist
 
-      - name: Smoke test frozen executable
-        run: |
-          chmod +x dist/jinja-build
-          rm -rf .release-smoke
-          ./dist/jinja-build \
-            -t examples/filters \
-            -i examples/filters/config.yaml \
-            -o .release-smoke/filters
-          grep -q "title_filter: title:hello" .release-smoke/filters/demo
-          ./dist/jinja-build \
-            -t examples/third-party-rich \
-            -i examples/third-party-rich/config.yaml \
-            -o .release-smoke/third-party-rich
-          grep -q "models.py" .release-smoke/third-party-rich/out
-
-      - name: Check unstyled input diagnostics in frozen executable
+      - name: Verify Linux archive on the runner
         shell: bash
         run: |
-          scratch="$(mktemp -d)"
-          trap 'rm -rf -- "$scratch"' EXIT
-          printf 'data: !include absent.json\n' > "$scratch/input.yaml"
-          status=0
-          COLUMNS=240 ./dist/jinja-build -t examples/filters -i "$scratch/input.yaml" \
-            -o "$scratch/output" --theme none > "$scratch/error.log" 2>&1 || status=$?
-          cat "$scratch/error.log"
-          test "$status" -eq 1
-          grep -Fq FileNotFoundError "$scratch/error.log"
-          grep -Fq absent.json "$scratch/error.log"
-          if grep -Eq "MissingStyle|Traceback|"$'\033' "$scratch/error.log"; then
-            exit 1
-          fi
-          test -z "$(find "$scratch" -path "$scratch/output/*" -type f -print -quit)"
+          set -- dist/jinja-build-*-linux.tar.gz
+          test "$#" -eq 1
+          python3 tools/check_frozen_release.py "$1" dist/jinja-build
 
       - uses: actions/upload-artifact@v4
         with:
@@ -60,9 +36,22 @@ jobs:
             dist/jinja-build
             dist/jinja-build-*-linux.tar.gz
 
+  verify-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Pack and verify the Windows archive
+        shell: cmd
+        run: call tools\pack.bat
+
   publish-release:
-    needs: build-linux-ubuntu16
-    if: always() && needs.build-linux-ubuntu16.result == 'success'
+    needs: [build-linux-ubuntu16, verify-windows]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -116,3 +105,19 @@ jobs:
           fail_on_unmatched_files: true
           overwrite_files: true
           files: release-assets/**
+
+      - name: Verify uploaded assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          test "$(git rev-list -n1 "$RELEASE_TAG")" = "$GITHUB_SHA"
+          for asset in release-assets/*; do
+            name="${asset##*/}"
+            gh release download "$RELEASE_TAG" --pattern "$name" --dir downloaded-assets
+            cmp "$asset" "downloaded-assets/$name"
+          done
+          set -- downloaded-assets/jinja-build-*-linux.tar.gz
+          test "$#" -eq 1
+          python3 tools/check_frozen_release.py "$1" downloaded-assets/jinja-build

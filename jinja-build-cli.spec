@@ -37,8 +37,8 @@ a = Analysis(
     pathex=[str(repo_root / "src")],
     binaries=[],
     datas=[],
-    # models.py 在运行时动态 import 第三方库；需显式收集 rich 子模块（如 rich.tree）。
-    hiddenimports=collect_submodules("rich"),
+    # External models run after the module graph has been frozen.
+    hiddenimports=["graphlib", *collect_submodules("rich")],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
