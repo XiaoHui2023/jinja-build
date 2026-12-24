@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import shutil
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -12,7 +11,6 @@ _BUNDLE_MARKER = re.compile(
     r"^\s*#\s*([\w./\\-]+\.(?:ya?ml|json5?|toml))\s*$",
     re.IGNORECASE,
 )
-_INCLUDE_REF = re.compile(r"!include\s+(\S+)")
 
 
 def is_config_bundle_text(text: str) -> bool:
@@ -51,14 +49,6 @@ def parse_config_bundle(text: str) -> list[tuple[str, str]]:
     return sections
 
 
-def _collect_include_refs(sections: list[tuple[str, str]]) -> set[str]:
-    refs: set[str] = set()
-    for _, content in sections:
-        for match in _INCLUDE_REF.finditer(content):
-            refs.add(match.group(1).replace("\\", "/"))
-    return refs
-
-
 def _normalize_section_name(name: str) -> str:
     return name.replace("\\", "/")
 
@@ -73,36 +63,31 @@ def load_bundle_config(path: Path) -> dict[str, object] | None:
     if not sections:
         return None
 
-    seen: set[str] = set()
-    for name, _ in sections:
-        norm = _normalize_section_name(name)
-        if norm in seen:
-            raise ValueError(f"捆绑配置中重复的文件名: {name!r}")
-        seen.add(norm)
-
     bundle_dir = path.parent.resolve()
-    include_refs = _collect_include_refs(sections)
-
     with tempfile.TemporaryDirectory(prefix="jinja_build_cfg_") as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
+        seen: set[Path] = set()
         for name, content in sections:
-            dest = root / _normalize_section_name(name)
+            dest = (root / _normalize_section_name(name)).resolve()
+            if not dest.is_relative_to(root):
+                raise ValueError(f"Bundle section escapes its root: {name!r}")
+            if dest in seen:
+                raise ValueError(f"捆绑配置中重复的文件名: {name!r}")
+            seen.add(dest)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
 
-        for rel in include_refs:
-            norm = _normalize_section_name(rel)
-            if (root / norm).exists():
-                continue
-            external = (bundle_dir / rel).resolve()
-            if not external.is_file():
-                continue
-            dest = root / norm
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(external, dest)
+        def resolve_include(source: Path, reference: str) -> Path:
+            target = Path(reference)
+            if target.is_absolute() or not source.is_relative_to(root):
+                return source.parent / target
+            staged = (source.parent / target).resolve()
+            if staged.is_relative_to(root) and staged.is_file():
+                return staged
+            return bundle_dir / source.parent.relative_to(root) / target
 
         entry = root / _normalize_section_name(sections[0][0])
-        loaded = load_config(entry)
+        loaded = load_config(entry, resolve_include=resolve_include)
         if loaded is None:
             return {}
         if isinstance(loaded, Mapping):

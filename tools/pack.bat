@@ -44,6 +44,7 @@ if exist "build" rmdir /s /q "build"
 if exist "dist" rmdir /s /q "dist"
 
 set "SPEC=%CD%\jinja-build-cli.spec"
+if not defined PYINSTALLER_CONFIG_DIR set "PYINSTALLER_CONFIG_DIR=%CD%\build\pyinstaller-cache"
 if not exist "%SPEC%" (
     echo 错误: 未找到 %SPEC% >&2
     exit /b 1

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 
 from PyInstaller.building.api import EXE, PYZ
 from PyInstaller.building.build_main import Analysis
@@ -14,31 +15,21 @@ from PyInstaller.utils.hooks import collect_submodules
 block_cipher = None
 
 
-def _repo_root_from_spec() -> Path:
-    """SPECPATH 常为相对路径；从 spec 所在目录与 cwd 双向向上找含 pyproject.toml 的仓库根。"""
-    spec = Path(SPECPATH).resolve()
-    seeds = [spec.parent]
-    try:
-        seeds.append(Path.cwd().resolve())
-    except OSError:
-        pass
-    for seed in seeds:
-        for base in [seed, *seed.parents]:
-            if (base / "pyproject.toml").is_file() and (base / "src" / "__main__.py").is_file():
-                return base
-    return spec.parent
+repo_root = Path(SPECPATH).resolve()
+sys.path.insert(0, str(repo_root / "tools"))
+from release_notices import NOTICE_DIR, stage_notices
 
-
-repo_root = _repo_root_from_spec()
 entry = repo_root / "src" / "__main__.py"
+external_model_packages = ("rich",)
 
 a = Analysis(
     [str(entry)],
     pathex=[str(repo_root / "src")],
     binaries=[],
     datas=[],
-    # models.py 在运行时动态 import 第三方库；需显式收集 rich 子模块（如 rich.tree）。
-    hiddenimports=collect_submodules("rich"),
+    # External models run after the module graph has been frozen.
+    hiddenimports=["graphlib", *(name for package in external_model_packages
+                                for name in collect_submodules(package))],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -48,6 +39,13 @@ a = Analysis(
     cipher=block_cipher,
     noarchive=False,
 )
+
+notices = repo_root / "build" / NOTICE_DIR
+stage_notices(notices, [name for name, *_ in a.pure], a.binaries, external_model_packages)
+a.datas += [
+    (f"{NOTICE_DIR}/{path.relative_to(notices).as_posix()}", str(path), "DATA")
+    for path in sorted(notices.rglob("*")) if path.is_file()
+]
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import argparse
+import os
 import pathlib
 import platform
 import re
 import shutil
 import sys
+import tempfile
+
+from check_frozen_release import check_archive
+from release_notices import NOTICE_DIR
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-BINARY_NAMES = ("jinja-build",)
 RELEASE_PATHS = (
     "README.md",
     "config.md",
@@ -56,43 +61,30 @@ def _copy_release_item(src: pathlib.Path, dest: pathlib.Path) -> None:
     shutil.copy2(src, dest)
 
 
-def main() -> int:
-    dist = ROOT / "dist"
+def assemble(dist: pathlib.Path) -> pathlib.Path:
     tag = f"jinja-build-{_project_version(ROOT)}-{_platform_tag()}"
-    staging_root = dist / ".release-staging"
-    bundle_dir = staging_root / tag
-    if staging_root.exists():
-        shutil.rmtree(staging_root)
-    bundle_dir.mkdir(parents=True)
-
-    copied = False
-    for name in BINARY_NAMES:
-        for candidate in (dist / name, dist / f"{name}.exe"):
-            if candidate.is_file():
-                shutil.copy2(candidate, bundle_dir / candidate.name)
-                copied = True
-    if not copied:
-        print("错误: dist 中未找到可执行文件。", file=sys.stderr)
-        return 1
-
-    for rel in RELEASE_PATHS:
-        src = ROOT / rel
-        if not src.exists():
-            print(f"错误: 未找到 {src}", file=sys.stderr)
-            return 1
-        _copy_release_item(src, bundle_dir / rel)
-
-    archive_base = dist / tag
-    fmt = "zip" if platform.system() == "Windows" else "gztar"
-    for old in (dist / f"{tag}.zip", dist / f"{tag}.tar.gz"):
-        if old.is_file():
-            old.unlink()
-    shutil.make_archive(str(archive_base), fmt, staging_root, tag)
-    shutil.rmtree(staging_root)
-    suffix = ".zip" if fmt == "zip" else ".tar.gz"
-    print(f"完成: {archive_base}{suffix}")
-    return 0
+    windows = platform.system() == "Windows"
+    binary = dist / ("jinja-build.exe" if windows else "jinja-build")
+    fmt = "zip" if windows else "gztar"
+    with tempfile.TemporaryDirectory(prefix=".release-staging-", dir=dist) as directory:
+        staging = pathlib.Path(directory)
+        bundle = staging / tag
+        bundle.mkdir()
+        shutil.copy2(binary, bundle / binary.name)
+        shutil.copytree(ROOT / "build" / NOTICE_DIR, bundle / NOTICE_DIR)
+        for rel in RELEASE_PATHS:
+            _copy_release_item(ROOT / rel, bundle / rel)
+        candidate = pathlib.Path(shutil.make_archive(str(staging / tag), fmt, staging, tag))
+        check_archive(candidate, binary, require_linux_sources=os.getenv("JINJA_BUILD_STAGE_LINUX_NOTICES") == "1")
+        return candidate.replace(dist / candidate.name)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dist", type=pathlib.Path, default=ROOT / "dist")
+    args = parser.parse_args()
+    try:
+        print(f"完成: {assemble(args.dist.resolve())}")
+    except (OSError, ValueError) as exc:
+        print(f"Release assembly failed: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc

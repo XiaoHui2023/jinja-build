@@ -101,8 +101,9 @@ def jinja_error_console() -> Console:
 def _build_console(mode: ThemeMode) -> Console:
     if mode == "none":
         return Console(
+            theme=DARK_ERROR_THEME,
             no_color=True,
-            force_terminal=True,
+            color_system=None,
             legacy_windows=False,
         )
     background = resolve_background(mode)

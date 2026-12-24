@@ -1,13 +1,22 @@
 ---
-name: python-project-changelog
+name: project-changelog
 description: >-
   jinja-build：按时间记录要求与决议；最新在上；矛盾以最新为准；过多时压缩旧段。
-  当前有效口径见 python-project-design-notes。
+  当前有效要求见 project-design-notes。
 ---
 
 # jinja-build · 变更记录
 
 （最新在上。规则见 `~/.cursor/skills/agent-project-changelog/SKILL.md`。）
+
+## 2026-12-24
+
+- 收集外部模板按需导入的 `graphlib`；Windows 与 Linux 包在放行前用解包二进制验证随包示例、环路和缺文件错误。
+
+## 2026-12-16
+
+- 修复 `--theme none` 掩盖原始输入异常的问题；冻结程序的发布门增加缺失引用回归。
+- 将项目协作入口从旧三件套迁移至五件套，保留原有历史。
 
 ## 2026-07-24
 

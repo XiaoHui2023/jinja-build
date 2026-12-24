@@ -8,6 +8,7 @@ cd "$ROOT"
 rm -rf .venv build dist
 
 export DEBIAN_FRONTEND=noninteractive
+sed -n 's/^deb[[:space:]]/deb-src /p' /etc/apt/sources.list > /etc/apt/sources.list.d/jinja-build-source.list
 apt-get update
 apt-get install -y --no-install-recommends \
   ca-certificates \
@@ -16,8 +17,8 @@ apt-get install -y --no-install-recommends \
   binutils \
   patchelf \
   build-essential \
-  musl-tools
-rm -rf /var/lib/apt/lists/*
+  musl-tools \
+  zlib1g
 
 MINICONDA=Miniconda3-py310_23.5.2-0-Linux-x86_64.sh
 for attempt in 1 2 3 4 5; do
@@ -34,4 +35,5 @@ bash "/tmp/${MINICONDA}" -b -p /opt/conda
 export PATH="/opt/conda/bin:$PATH"
 python3 -V
 
+export JINJA_BUILD_STAGE_LINUX_NOTICES=1
 bash tools/pack.sh src

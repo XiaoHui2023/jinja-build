@@ -1,0 +1,4 @@
+dependencies:
+  sink: [gate]
+  gate: [source]
+  source: []

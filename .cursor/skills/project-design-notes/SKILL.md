@@ -1,13 +1,16 @@
 ---
-name: python-project-design-notes
+name: project-design-notes
 description: >-
-  jinja-build：Agent 当前有效的设计意图与硬性要求（三件套之一）。
-  变更历史见 python-project-changelog；预加载见 python-project-session-manifest。用户根写法见 agent-project-design-notes。
+  jinja-build 当前设计与约束。变更见 project-changelog；预加载见 project-preload-skills。
 ---
 
 # 设计笔记（当前有效）
 
-> 何时、为何变更见 **`.cursor/skills/python-project-changelog/SKILL.md`**。若与 changelog 冲突，**以 changelog 最新条目为准**。
+> 变更决议见 `.cursor/skills/project-changelog/SKILL.md`。
+
+- 冻结包的动态模型依赖由 PyInstaller 规格声明。组包后必须用解压出的二进制和同包示例验证有效渲染与错误路径；校验失败不产出可发布归档。发布流程同时验 Linux 产物和 Windows 组包，正式资产还须回下载核对。
+
+- `--theme none` 保留 Rich 命名样式定义但禁用终端样式输出。冻结产物发布前必须验证缺失配置引用仍显示原错误，退出 1 且不生成文件。
 
 ## 设计意图（像设计图）
 

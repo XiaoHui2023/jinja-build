@@ -11,6 +11,9 @@ __pycache__/
 .cursor/*
 !.cursor/skills/
 .build-cache/
+.codex/quality-gate.json
+.codex/source-ready.json
+.codex/delivery-ready.json
 artifacts/
 build/
 dist/

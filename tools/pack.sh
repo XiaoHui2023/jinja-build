@@ -65,7 +65,17 @@ apply_staticx_linux() {
   # staticx wheels embed a musl bootloader that old objcopy versions can mangle
   # on Ubuntu 16.04/CentOS 7 class builders. Build staticx from source instead.
   "${PYTHON_CMD[@]}" -m pip install -q --upgrade --force-reinstall scons
-  "${PYTHON_CMD[@]}" -m pip install -q --upgrade --force-reinstall --no-cache-dir --no-build-isolation --no-binary=staticx staticx
+  if [[ "${JINJA_BUILD_STAGE_LINUX_NOTICES:-0}" == "1" ]]; then
+    local staticx_materials="$ROOT/build/THIRD_PARTY_LICENSES/staticx"
+    mkdir -p "$staticx_materials"
+    "${PYTHON_CMD[@]}" -m pip download -q --no-deps --no-cache-dir --no-build-isolation \
+      --no-binary=staticx --dest "$staticx_materials" staticx
+    local sources=("$staticx_materials"/staticx-*.tar.gz)
+    [[ "${#sources[@]}" == 1 && -f "${sources[0]}" ]]
+    "${PYTHON_CMD[@]}" -m pip install -q --force-reinstall --no-build-isolation "${sources[0]}"
+  else
+    "${PYTHON_CMD[@]}" -m pip install -q --upgrade --force-reinstall --no-cache-dir --no-build-isolation --no-binary=staticx staticx
+  fi
   local staticx="$ROOT/.venv/bin/staticx"
   if [[ ! -x "$staticx" ]]; then
     echo "错误: 未找到可执行的 .venv/bin/staticx。" >&2
@@ -120,6 +130,9 @@ build_cli() {
       ;;
     *) echo "完成: $ROOT/dist/${dist_name} (non-Linux, skip staticx)" ;;
   esac
+  if [[ "${JINJA_BUILD_STAGE_LINUX_NOTICES:-0}" == "1" ]]; then
+    bash "$ROOT/tools/stage_ubuntu_sources.sh" "$ROOT/build/THIRD_PARTY_LICENSES"
+  fi
 }
 
 ensure_venv
